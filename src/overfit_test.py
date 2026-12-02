@@ -36,7 +36,10 @@ def main():
                     for rw in batch["rare_words"]]
 
     # --- 模型與優化器 ---
-    model = COALAModel().to(dev)
+    import sys
+    arch = sys.argv[1] if len(sys.argv) > 1 else "stack"
+    model = COALAModel(arch=arch).to(dev)
+    print(f"arch = {arch}，CTC 權重 {model.ctc_weight}")
     model.train()                      # 訓練模式（但 encoder 保持 eval）
     model.encoder.eval()               # 凍結的 encoder 不要開 dropout
 

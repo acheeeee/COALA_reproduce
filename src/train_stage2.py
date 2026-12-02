@@ -113,8 +113,11 @@ def main():
     rng = random.Random(args.seed)
 
     # --- 模型：載入 Stage 1 → 切到 Stage 2 ---
-    model = COALAModel(stack=args.stack)
     ck = torch.load(args.stage1_ckpt, map_location="cpu", weights_only=False)
+    a1 = ck.get("args", {})
+    model = COALAModel(stack=a1.get("stack", args.stack), arch=a1.get("arch", "stack"),
+                       ctc_weight=a1.get("ctc_weight"))
+    print(f"Stage 1 arch = {model.arch}", flush=True)
     _, unexpected = model.load_state_dict(ck["model"], strict=False)
     assert not unexpected, f"checkpoint 有不認識的鍵: {unexpected}"
     model.setup_stage2()

@@ -19,22 +19,30 @@ def resolve_amp(name):
     return {"bf16": torch.bfloat16, "fp16": torch.float16, "fp32": None}[name]
 
 
-def _load_trainable(model, path):
-    ck = torch.load(path, map_location="cpu", weights_only=False)
+def _load_trainable(model, path, ck=None):
+    ck = ck if ck is not None else torch.load(path, map_location="cpu", weights_only=False)
     _, unexpected = model.load_state_dict(ck["model"], strict=False)
     assert not unexpected, f"{path} 有不認識的鍵: {unexpected[:5]}"
     return ck
 
 
+def build_from_stage1(ck, stack=2):
+    """依 Stage 1 checkpoint 記錄的設定建模型（舊 checkpoint 沒有 arch → stack）。"""
+    a = ck.get("args", {})
+    return COALAModel(stack=a.get("stack", stack), arch=a.get("arch", "stack"),
+                      ctc_weight=a.get("ctc_weight"))
+
+
 def load_stage1_model(ckpt, stack, dev, amp="auto"):
-    """Stage 1 模型（ASR，LoRA asr 啟用）。"""
-    model = COALAModel(stack=stack)
-    ck = _load_trainable(model, ckpt)
+    """Stage 1 模型（ASR，LoRA asr 啟用）。stack / arch 以 checkpoint 裡記錄的為準。"""
+    ck = torch.load(ckpt, map_location="cpu", weights_only=False)
+    model = build_from_stage1(ck, stack)
+    _load_trainable(model, ckpt, ck)
     model.amp_dtype = resolve_amp(amp)
     model.to(dev).eval()
     model.lm.set_adapter("asr")
     print(f"載入 Stage 1 {ckpt}（epoch {ck.get('epoch')}, step {ck.get('step')}）"
-          f"，encoder 精度 {model.amp_dtype}")
+          f"，arch {model.arch}，encoder 精度 {model.amp_dtype}")
     return model
 
 
@@ -47,13 +55,14 @@ def load_stage2_model(ckpt, dev, stage1_ckpt=None, amp="auto"):
     ck2 = torch.load(ckpt, map_location="cpu", weights_only=False)
     a = ck2.get("args", {})
     stage1_ckpt = stage1_ckpt or a["stage1_ckpt"]
-    model = COALAModel(stack=a.get("stack", 2))
-    _load_trainable(model, stage1_ckpt)
+    ck1 = torch.load(stage1_ckpt, map_location="cpu", weights_only=False)
+    model = build_from_stage1(ck1, a.get("stack", 2))
+    _load_trainable(model, stage1_ckpt, ck1)
     model.setup_stage2()
     _, unexpected = model.load_state_dict(ck2["model"], strict=False)
     assert not unexpected, f"{ckpt} 有不認識的鍵: {unexpected[:5]}"
     model.amp_dtype = resolve_amp(amp)
     model.to(dev).eval()
     print(f"載入 Stage 2 {ckpt}（loss={a.get('loss')}, epoch {ck2.get('epoch')}, step {ck2.get('step')}）"
-          f"，Stage 1 = {stage1_ckpt}，encoder 精度 {model.amp_dtype}")
+          f"，Stage 1 = {stage1_ckpt}，arch {model.arch}，encoder 精度 {model.amp_dtype}")
     return model

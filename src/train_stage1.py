@@ -24,6 +24,10 @@ from model import COALAModel, WHISPER_ID
 def parse_args():
     ap = argparse.ArgumentParser()
     ap.add_argument("--stack", type=int, default=2)
+    ap.add_argument("--arch", default="stack", choices=["stack", "official"],
+                    help="音訊前端：stack = 原本的設計；official = 官方的 CNN + ConvBranchformer + BPE CTC + CTC-gate")
+    ap.add_argument("--ctc-weight", type=float, default=None,
+                    help="CTC loss 權重；預設 stack 0.3（論文）、official 0.5（官方 code）")
     ap.add_argument("--train", default="data/manifest/train-clean-100.tsv")
     ap.add_argument("--val", default="data/manifest/dev-clean.tsv")
     ap.add_argument("--out", default="exp/stage1_tc100")
@@ -120,7 +124,7 @@ def main():
       rng = random.Random(args.seed)
 
       # --- 模型 ---
-      model = COALAModel(stack=args.stack)
+      model = COALAModel(stack=args.stack, arch=args.arch, ctc_weight=args.ctc_weight)
       model.amp_dtype = resolve_amp(args.amp)
       model.to(dev)
       model.train()
@@ -133,7 +137,11 @@ def main():
       sched = get_linear_schedule_with_warmup(
           opt, int(total_steps * args.warmup_ratio), total_steps)
 
-      print(f"stack = {args.stack}  (每秒 {1500 / args.stack / 30:.1f} 個位置)，encoder 精度 {model.amp_dtype}")
+      if args.arch == "stack":
+          print(f"arch = stack，stack = {args.stack}  (每秒 {1500 / args.stack / 30:.1f} 個位置)", end="")
+      else:
+          print("arch = official（CNN connector + ConvBranchformer + BPE CTC + CTC-gate，374 個位置全部給 LM）", end="")
+      print(f"，CTC 權重 {model.ctc_weight}，encoder 精度 {model.amp_dtype}")
       print(f"可訓練參數 {sum(p.numel() for p in params):,}")
       print(f"總步數 {total_steps:,} ({len(train_dl)} 步/epoch × {args.epochs} epochs)",
             flush=True)

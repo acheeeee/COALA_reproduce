@@ -10,15 +10,13 @@ from transformers import WhisperFeatureExtractor
 from biasing import add_unbiased, load_rare_pool, make_biasing_list
 from dataset import LibriSpeechDataset
 from model import COALAModel, WHISPER_ID
-from modules import ctc_compress
 from prompt import build_stage2_sample
 
 
 @torch.no_grad()
 def naive_scores(model, input_features, candidates):
     """對照組：不用 KV cache，每個候選把 [前綴 + entity] 拼成完整序列，各跑一次。"""
-    h, ctc_logits = model.encode_audio(input_features)
-    audio_tok = ctc_compress(h[0], ctc_logits[0])
+    audio_tok = model.audio_tokens(input_features)[0]
     s2 = build_stage2_sample(audio_tok, candidates, model.tokenizer,
                              model.lm.get_input_embeddings())
     prefix = s2["prefix_embeds"]
@@ -40,13 +38,15 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--ckpt", default=None, help="Stage 1 checkpoint（不給就用隨機初始化的 adapter）")
     ap.add_argument("--stack", type=int, default=2)
+    ap.add_argument("--arch", default="stack", choices=["stack", "official"], help="沒給 --ckpt 時用")
     args = ap.parse_args()
     dev = torch.device("cuda")
     torch.manual_seed(0)
 
-    model = COALAModel(stack=args.stack)
+    ck = torch.load(args.ckpt, map_location="cpu", weights_only=False) if args.ckpt else {}
+    a1 = ck.get("args", {})
+    model = COALAModel(stack=a1.get("stack", args.stack), arch=a1.get("arch", args.arch))
     if args.ckpt:
-        ck = torch.load(args.ckpt, map_location="cpu", weights_only=False)
         _, unexpected = model.load_state_dict(ck["model"], strict=False)
         assert not unexpected, f"checkpoint 有不認識的鍵: {unexpected}"
         print(f"載入 {args.ckpt}")
@@ -92,7 +92,7 @@ def main():
             groups["lora_scoring"] += 1
         elif ".asr." in n:
             groups["lora_asr"] += 1
-        elif n.startswith(("adapter.", "ctc_head.")):
+        elif n.startswith(("adapter.", "ctc_head.", "frontend.")):
             groups["adapter/ctc"] += 1
         else:
             groups["其他"] += 1

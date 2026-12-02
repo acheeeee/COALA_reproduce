@@ -35,7 +35,6 @@ from biasing import add_unbiased, load_official_ref, load_rare_pool, make_biasin
 from dataset import LibriSpeechDataset
 from eval_utils import AMP_CHOICES, load_stage2_model
 from model import WHISPER_ID
-from modules import ctc_compress
 from prompt import build_stage2_sample
 
 OFFICIAL_N = {100, 500, 1000, 2000}
@@ -72,8 +71,7 @@ def _fresh_cache(model, prefix, base_cache):
 @torch.no_grad()
 def score_candidates(model, input_features, candidates, chunk):
     """一句話 + 任意多個候選 → (K,) 分數。音訊與前綴只算一次，候選分段送。"""
-    h, ctc_logits = model.encode_audio(input_features)
-    audio_tok = ctc_compress(h[0], ctc_logits[0])
+    audio_tok = model.audio_tokens(input_features)[0]
     embed = model.lm.get_input_embeddings()
 
     # 前綴對所有候選都一樣：先單獨算一次，拿到 KV cache

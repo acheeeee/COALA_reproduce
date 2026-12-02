@@ -37,7 +37,6 @@ from biasing import load_rare_pool, make_biasing_list, make_stage1_list
 from dataset import LibriSpeechDataset
 from eval_utils import AMP_CHOICES, load_stage1_model
 from model import WHISPER_ID
-from modules import ctc_compress
 from prompt import build_gen_prompt
 
 MAX_NEW_TOKENS = 200
@@ -73,8 +72,7 @@ def parse_args():
 def transcribe_one(model, input_features, entity_list, dev, decode="greedy"):
     """單句生成，回傳文字（小寫、單行）。"""
     feats = input_features.unsqueeze(0).to(dev)         # (1, 80, 3000)
-    h, ctc_logits = model.encode_audio(feats)
-    audio_tok = ctc_compress(h[0], ctc_logits[0])
+    audio_tok = model.audio_tokens(feats)[0]
 
     prompt = build_gen_prompt(audio_tok, entity_list,
                               model.tokenizer, model.lm.get_input_embeddings())
